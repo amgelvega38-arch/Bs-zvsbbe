@@ -1,0 +1,70 @@
+
+name: Build 3106 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 3106
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Verificar Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project ThreeOneOSSix.xcodeproj
+
+      - name: Ejecutar pruebas
+        run: |
+          bash Tests/run_policy_tests.sh
+
+      - name: Preparar proyecto
+        run: |
+          mkdir -p ThreeOneOSSix/PackageFiles
+
+      - name: Compilar 3106
+        run: |
+          xcodebuild \
+            -project ThreeOneOSSix.xcodeproj \
+            -scheme 3106 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Crear IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
+
+          test -d "$APP"
+
+          VERSION=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleShortVersionString" \
+            "$APP/Info.plist")
+
+          mkdir Payload
+          cp -R "$APP" Payload/
+
+          zip -qry "3106-${VERSION}-unsigned.ipa" Payload
+
+          shasum -a 256 "3106-${VERSION}-unsigned.ipa"
+
+      - name: Descargar IPA compilada
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3106-IPA
+          path: "*.ipa"
+          if-no-files-found: error
